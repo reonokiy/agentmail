@@ -15,6 +15,13 @@ import {
   searchConversations,
   type InboxDataEnv,
 } from "../worker/inbox/conversations.ts";
+import {
+  listMcpTags,
+  MAX_TAG_LENGTH,
+  MAX_TAGS_PER_CONVERSATION,
+  TagInputError,
+  updateConversationTags,
+} from "../worker/inbox/tags.ts";
 import { entityId, parseEntityId } from "../shared/entity-ids.ts";
 import type { McpIdentity } from "./auth-types.ts";
 
@@ -39,6 +46,7 @@ const conversationSummarySchema = z.object({
   correspondent: z.string().nullable(),
   status: z.enum(["open", "archived", "needs_human"]),
   unread: z.boolean(),
+  tags: z.array(z.string()),
   message_count: z.number(),
   last_message_direction: z.enum(["inbound", "outbound"]).nullable(),
   last_message_at: z.string(),
@@ -139,6 +147,13 @@ export function createMailroomServer(env: McpEnv, identity: McpIdentity): McpSer
         inbox_id: z.string().optional().describe("An Inbox id returned by list_inboxes."),
         status: z.enum(["open", "archived", "needs_human"]).default("open"),
         unread: z.boolean().optional(),
+        tag: z
+          .string()
+          .trim()
+          .min(1)
+          .max(MAX_TAG_LENGTH)
+          .optional()
+          .describe("Filter conversations that carry this tag (case-insensitive)."),
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(100).default(25),
       }),
@@ -152,7 +167,7 @@ export function createMailroomServer(env: McpEnv, identity: McpIdentity): McpSer
         openWorldHint: true,
       },
     },
-    async ({ query, inbox_id, status, unread, cursor, limit }) =>
+    async ({ query, inbox_id, status, unread, tag, cursor, limit }) =>
       toolCall(async () => {
         const inboxId = inbox_id ? requireEntityId("inbox", inbox_id) : undefined;
         return searchConversations(env, {
@@ -160,6 +175,7 @@ export function createMailroomServer(env: McpEnv, identity: McpIdentity): McpSer
           inboxId,
           status,
           unread,
+          tag,
           cursor,
           limit,
         });
@@ -184,6 +200,7 @@ export function createMailroomServer(env: McpEnv, identity: McpIdentity): McpSer
           subject: z.string(),
           status: z.enum(["open", "archived", "needs_human"]),
           unread: z.boolean(),
+          tags: z.array(z.string()),
           message_count: z.number(),
           last_message_at: z.string(),
           web_url: z.string(),
@@ -221,6 +238,74 @@ export function createMailroomServer(env: McpEnv, identity: McpIdentity): McpSer
         const result = await getConversation(env, id, message_limit);
         if (!result) throw new ToolInputError("Conversation not found");
         return result;
+      }),
+  );
+
+  server.registerTool(
+    "list_tags",
+    {
+      title: "List tags",
+      description:
+        "List all tags currently applied to Conversations in this AgentMail workspace along with their conversation counts.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        tags: z.array(
+          z.object({
+            name: z.string(),
+            conversation_count: z.number(),
+          }),
+        ),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () => toolCall(() => listMcpTags(env)),
+  );
+
+  const tagListInput = z
+    .array(z.string().trim().min(1).max(MAX_TAG_LENGTH))
+    .max(MAX_TAGS_PER_CONVERSATION);
+
+  server.registerTool(
+    "tag_conversation",
+    {
+      title: "Tag conversation",
+      description:
+        "Add, remove, or replace tags on a Conversation. Tags are created automatically if they do not exist yet and matched case-insensitively. Pass 'add' and/or 'remove' for incremental updates, or 'set' (including an empty array to clear) to replace all tags on the Conversation.",
+      inputSchema: z.object({
+        conversation_id: z
+          .string()
+          .describe("A Conversation id returned by search_conversations."),
+        add: tagListInput
+          .optional()
+          .describe("Tag names to add to the Conversation."),
+        remove: tagListInput
+          .optional()
+          .describe("Tag names to remove from the Conversation."),
+        set: tagListInput
+          .optional()
+          .describe(
+            "Replace all tags on the Conversation with this exact list (cannot be combined with add or remove).",
+          ),
+      }),
+      outputSchema: z.object({
+        conversation_id: z.string(),
+        tags: z.array(z.string()),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ conversation_id, add, remove, set }) =>
+      toolCall(async () => {
+        const id = requireEntityId("conversation", conversation_id);
+        return updateConversationTags(env, id, { add, remove, set });
       }),
   );
 
@@ -320,6 +405,7 @@ async function toolCall<T extends Record<string, unknown>>(operation: () => Prom
     if (
       error instanceof ToolInputError ||
       error instanceof ConversationInputError ||
+      error instanceof TagInputError ||
       error instanceof ReplyIntentError ||
       error instanceof ComposeIntentError ||
       error instanceof AttachmentInputError
@@ -353,7 +439,9 @@ function failure(error: { code: string; message: string; retryable: boolean }) {
 
 function domainError(error: Error) {
   const status =
-    error instanceof ReplyIntentError || error instanceof ComposeIntentError
+    error instanceof ReplyIntentError ||
+    error instanceof ComposeIntentError ||
+    error instanceof TagInputError
       ? error.status
       : 400;
   const code = error.message.includes("Daily MCP send limit")

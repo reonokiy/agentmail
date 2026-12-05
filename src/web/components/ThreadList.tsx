@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { SquarePen } from "lucide-react";
-import type { Mailbox, ThreadSummary } from "../../shared/types";
+import { SquarePen, Tag as TagIcon } from "lucide-react";
+import type { Mailbox, Tag, ThreadSummary } from "../../shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,10 +26,11 @@ import {
 } from "./Icons";
 
 export type ThreadFilter = "all" | "unread";
-export type ThreadScope = "all" | "archive" | number;
+export type ThreadScope = "all" | "archive" | number | `tag:${string}`;
 
 export function ThreadList(props: {
   mailboxes: Mailbox[];
+  tags: Tag[];
   threads: ThreadSummary[];
   title: string;
   selected: number | null;
@@ -101,6 +102,7 @@ export function ThreadList(props: {
       if (action === "unread") props.onMarkedUnread(ids);
       queryClient.invalidateQueries({ queryKey: ["threads"] });
       queryClient.invalidateQueries({ queryKey: ["mailboxes"] });
+      queryClient.invalidateQueries({ queryKey: ["tags"] });
       for (const id of ids) queryClient.invalidateQueries({ queryKey: ["thread", id] });
     },
   });
@@ -164,9 +166,13 @@ export function ThreadList(props: {
           <div className="flex min-w-0 flex-1 items-center justify-between gap-2 lg:hidden">
             <Select
               value={String(props.scope)}
-              onValueChange={(value) =>
-                props.onSelectScope(value === "all" || value === "archive" ? value : Number(value))
-              }
+              onValueChange={(value) => {
+                if (value === "all" || value === "archive" || value.startsWith("tag:")) {
+                  props.onSelectScope(value as ThreadScope);
+                } else {
+                  props.onSelectScope(Number(value));
+                }
+              }}
             >
               <SelectTrigger
                 className="-ml-2 h-8 min-w-0 max-w-[calc(100%-2.75rem)] border-transparent px-2 text-[15px] font-semibold shadow-none hover:bg-muted"
@@ -182,6 +188,11 @@ export function ThreadList(props: {
                   </SelectItem>
                 ))}
                 <SelectItem value="archive">Archive</SelectItem>
+                {props.tags.map((tag) => (
+                  <SelectItem key={`tag-${tag.id}`} value={`tag:${tag.name}`}>
+                    #{tag.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Button variant="ghost" size="icon" onClick={props.onCompose} aria-label="Compose new message" title="Compose new message" className="shrink-0"><SquarePen className="h-4 w-4" /></Button>
@@ -478,7 +489,7 @@ function ThreadRow(props: {
             {thread.snippet}
           </span>
 
-          {(props.showMailbox || showArchivedBadge) && (
+          {(props.showMailbox || showArchivedBadge || (thread.tags && thread.tags.length > 0)) && (
             <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
               {showArchivedBadge && (
                 <Badge
@@ -489,6 +500,16 @@ function ThreadRow(props: {
                   Archived
                 </Badge>
               )}
+              {thread.tags?.map((tag) => (
+                <Badge
+                  key={tag}
+                  variant="secondary"
+                  className="h-5 max-w-[140px] shrink-0 gap-1 truncate rounded-md px-1.5 text-[11px] font-normal"
+                >
+                  <TagIcon className="h-2.5 w-2.5 shrink-0" />
+                  <span className="truncate">{tag}</span>
+                </Badge>
+              ))}
               {props.showMailbox && (
                 <span className="min-w-0 truncate text-[11.5px] text-muted-foreground">
                   {thread.mailbox_address}

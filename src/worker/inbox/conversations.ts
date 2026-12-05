@@ -1,4 +1,5 @@
 import { decodeCursor, encodeCursor, entityId } from "../../shared/entity-ids.ts";
+import { getTagsForThreads, normalizeTagName } from "./tags.ts";
 
 export interface InboxDataEnv {
   DB: D1Database;
@@ -9,6 +10,7 @@ export interface SearchConversationInput {
   inboxId?: number;
   status?: "open" | "archived" | "needs_human";
   unread?: boolean;
+  tag?: string;
   query?: string;
   cursor?: string;
   limit: number;
@@ -65,6 +67,17 @@ export async function searchConversations(env: InboxDataEnv, input: SearchConver
     conditions.push("t.is_read = ?");
     values.push(input.unread ? 0 : 1);
   }
+  if (input.tag !== undefined) {
+    const tag = normalizeTagName(input.tag);
+    conditions.push(
+      `EXISTS (
+         SELECT 1 FROM thread_tags tt
+         JOIN tags tg ON tg.id = tt.tag_id
+         WHERE tt.thread_id = t.id AND tg.name = ? COLLATE NOCASE
+       )`,
+    );
+    values.push(tag);
+  }
   const query = input.query?.trim().toLowerCase();
   if (query) {
     const escaped = escapeLike(query);
@@ -113,6 +126,10 @@ export async function searchConversations(env: InboxDataEnv, input: SearchConver
 
   const hasMore = results.length > input.limit;
   const page = results.slice(0, input.limit);
+  const tagsByThread = await getTagsForThreads(
+    env.DB,
+    page.map((conversation) => conversation.id),
+  );
   const last = page.at(-1);
   return {
     conversations: page.map((conversation) => ({
@@ -124,6 +141,7 @@ export async function searchConversations(env: InboxDataEnv, input: SearchConver
       correspondent: conversation.correspondent,
       status: conversation.status,
       unread: conversation.is_read === 0,
+      tags: tagsByThread.get(conversation.id) ?? [],
       message_count: conversation.message_count,
       last_message_direction: conversation.last_direction,
       last_message_at: conversation.last_message_at,
@@ -210,6 +228,7 @@ export async function getConversation(env: InboxDataEnv, id: number, limit: numb
     }
   }
 
+  const tagsByThread = await getTagsForThreads(env.DB, [thread.id]);
   const webOrigin = (env.WEB_APP_URL ?? "https://mailroom.example.com").replace(/\/$/, "");
   return {
     conversation: {
@@ -219,6 +238,7 @@ export async function getConversation(env: InboxDataEnv, id: number, limit: numb
       subject: thread.subject,
       status: thread.status,
       unread: thread.is_read === 0,
+      tags: tagsByThread.get(thread.id) ?? [],
       message_count: thread.message_count,
       last_message_at: thread.last_message_at,
       web_url: `${webOrigin}/inbox/${thread.id}`,

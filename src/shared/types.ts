@@ -23,6 +23,12 @@ export interface BrowserPushSubscription {
   };
 }
 
+export interface Tag {
+  id: number;
+  name: string;
+  conversation_count: number;
+}
+
 export interface ThreadSummary {
   id: number;
   mailbox_id: number;
@@ -37,6 +43,7 @@ export interface ThreadSummary {
   last_message_at: string;
   last_from: string | null;
   last_from_address: string | null;
+  tags: string[];
 }
 
 export interface Attachment {

@@ -1,14 +1,17 @@
-import type { Mailbox } from "../../shared/types";
+import type { Mailbox, Tag } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ArchiveIcon, InboxIcon, SettingsIcon } from "./Icons";
-import { SquarePen } from "lucide-react";
+import { SquarePen, Tag as TagIcon } from "lucide-react";
 
 export function Sidebar(props: {
   mailboxes: Mailbox[];
+  tags: Tag[];
   selected: number | null;
+  selectedTag: string | null;
   activeView: "inbox" | "archive" | "settings";
   onSelect: (id: number | null) => void;
+  onSelectTag: (tagName: string) => void;
   onOpenArchive: () => void;
   onOpenSettings: () => void;
   onCompose: () => void;
@@ -36,7 +39,7 @@ export function Sidebar(props: {
             label="All inboxes"
             icon={<InboxIcon className="h-4 w-4" />}
             unread={totalUnread}
-            active={props.activeView === "inbox" && props.selected === null}
+            active={props.activeView === "inbox" && props.selected === null && props.selectedTag === null}
             onClick={() => props.onSelect(null)}
           />
           {props.mailboxes.length > 0 && (
@@ -46,7 +49,7 @@ export function Sidebar(props: {
                   key={mailbox.id}
                   label={mailbox.address}
                   unread={mailbox.unread_count}
-                  active={props.activeView === "inbox" && props.selected === mailbox.id}
+                  active={props.activeView === "inbox" && props.selected === mailbox.id && props.selectedTag === null}
                   onClick={() => props.onSelect(mailbox.id)}
                 />
               ))}
@@ -60,6 +63,29 @@ export function Sidebar(props: {
             onClick={props.onOpenArchive}
           />
         </div>
+        {props.tags.length > 0 && (
+          <div className="mt-4">
+            <p className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              Tags
+            </p>
+            <div role="group" aria-label="Tags" className="space-y-px">
+              {props.tags.map((tag) => (
+                <SidebarItem
+                  key={tag.id}
+                  label={tag.name}
+                  icon={<TagIcon className="h-3.5 w-3.5" />}
+                  unread={tag.conversation_count}
+                  active={
+                    props.activeView === "inbox" &&
+                    props.selectedTag !== null &&
+                    props.selectedTag.toLowerCase() === tag.name.toLowerCase()
+                  }
+                  onClick={() => props.onSelectTag(tag.name)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
       </nav>
 
       <div className="shrink-0 p-3">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Tag as TagIcon } from "lucide-react";
 import {
   archiveThread,
   bulkUpdateThreads,
@@ -220,12 +221,22 @@ export function ThreadView(props: {
           >
             {thread.subject || "(no subject)"}
           </h1>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span className="truncate">{thread.mailbox_address}</span>
             <span aria-hidden="true">·</span>
             <span className="shrink-0 tabular-nums">
               {thread.message_count} {thread.message_count === 1 ? "message" : "messages"}
             </span>
+            {thread.tags?.map((tag) => (
+              <Badge
+                key={tag}
+                variant="secondary"
+                className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-[11px] font-normal"
+              >
+                <TagIcon className="h-2.5 w-2.5 shrink-0" />
+                {tag}
+              </Badge>
+            ))}
           </div>
         </div>
         <Button

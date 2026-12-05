@@ -4,6 +4,7 @@ import type {
   GeneralSettings,
   Mailbox,
   ReplyAttemptResult,
+  Tag,
   ThreadSummary,
   ThreadDetail,
 } from "../shared/types";
@@ -50,6 +51,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const fetchMailboxes = () => request<Mailbox[]>("/mailboxes");
+export const fetchTags = () => request<Tag[]>("/tags");
 
 export class ComposeRequestError extends Error {
   constructor(message: string, readonly status: number) {
@@ -104,6 +106,7 @@ export const THREAD_PAGE_SIZE = 50;
 
 export interface ThreadQuery {
   mailboxId: number | null;
+  tag?: string | null;
   status: ThreadSummary["status"];
   unread: boolean;
 }
@@ -116,6 +119,7 @@ export interface ThreadCursor {
 function threadScopeParams(query: Omit<ThreadQuery, "status">) {
   const params = new URLSearchParams();
   if (query.mailboxId !== null) params.set("mailbox_id", String(query.mailboxId));
+  if (query.tag) params.set("tag", query.tag);
   if (query.unread) params.set("unread", "1");
   return params;
 }

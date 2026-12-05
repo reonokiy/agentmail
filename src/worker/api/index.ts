@@ -11,6 +11,12 @@ import {
   InboxDeletionError,
   purgeInboxObjects,
 } from "../inbox/delete";
+import {
+  getTagsForThreads,
+  listWorkspaceTags,
+  normalizeTagName,
+  TagInputError,
+} from "../inbox/tags";
 import { validatePushSubscription } from "../notifications/push";
 import type {
   Attachment,
@@ -143,8 +149,25 @@ api.delete("/mailboxes/:id", async (c) => {
   }
 });
 
+api.get("/tags", async (c) => {
+  const tags = await listWorkspaceTags(c.env);
+  return c.json(tags);
+});
+
 api.get("/threads", async (c) => {
   const mailboxId = c.req.query("mailbox_id");
+  const rawTag = c.req.query("tag");
+  let tag: string | null = null;
+  if (rawTag !== undefined && rawTag.trim() !== "") {
+    try {
+      tag = normalizeTagName(rawTag);
+    } catch (error) {
+      return c.json(
+        { error: error instanceof TagInputError ? error.message : "Invalid tag" },
+        400,
+      );
+    }
+  }
   const status = c.req.query("status") ?? "open";
   if (!["open", "archived", "needs_human"].includes(status)) {
     return c.json({ error: "status must be open, archived or needs_human" }, 400);
@@ -157,6 +180,15 @@ api.get("/threads", async (c) => {
   ];
   if (mailboxId) conditions.push("t.mailbox_id = ?1");
   if (c.req.query("unread") === "1") conditions.push("t.is_read = 0");
+  if (tag !== null) {
+    conditions.push(
+      `EXISTS (
+         SELECT 1 FROM thread_tags tt
+         JOIN tags tg ON tg.id = tt.tag_id
+         WHERE tt.thread_id = t.id AND tg.name = ?5 COLLATE NOCASE
+       )`,
+    );
+  }
   const { results } = await c.env.DB.prepare(
     `SELECT t.*, m.address AS mailbox_address, m.color AS mailbox_color,
        COALESCE(
@@ -182,9 +214,18 @@ api.get("/threads", async (c) => {
      WHERE ${conditions.join(" AND ")}
      ORDER BY t.last_message_at DESC, t.id DESC LIMIT ${THREAD_PAGE_SIZE}`,
   )
-    .bind(mailboxId ?? 0, status, beforeAt, beforeId)
-    .all();
-  return c.json(results);
+    .bind(mailboxId ?? 0, status, beforeAt, beforeId, tag ?? "")
+    .all<{ id: number } & Record<string, unknown>>();
+  const tagsByThread = await getTagsForThreads(
+    c.env.DB,
+    results.map((row) => row.id),
+  );
+  return c.json(
+    results.map((row) => ({
+      ...row,
+      tags: tagsByThread.get(row.id) ?? [],
+    })),
+  );
 });
 
 api.get("/threads/:id", async (c) => {
@@ -246,8 +287,13 @@ api.get("/threads/:id", async (c) => {
     ...message,
     attachments: attachmentsByMessage.get(message.id) ?? [],
   }));
+  const threadRow = thread as { id: number } & Record<string, unknown>;
+  const tagsByThread = await getTagsForThreads(c.env.DB, [threadRow.id]);
   return c.json({
-    thread,
+    thread: {
+      ...threadRow,
+      tags: tagsByThread.get(threadRow.id) ?? [],
+    },
     messages: enrichedMessages,
   });
 });
@@ -387,7 +433,27 @@ api.post("/threads/:id/reply", async (c) => {
 api.get("/search", async (c) => {
   const q = c.req.query("q")?.trim();
   const mailboxId = c.req.query("mailbox_id");
+  const rawTag = c.req.query("tag");
+  let tag: string | null = null;
+  if (rawTag !== undefined && rawTag.trim() !== "") {
+    try {
+      tag = normalizeTagName(rawTag);
+    } catch (error) {
+      return c.json(
+        { error: error instanceof TagInputError ? error.message : "Invalid tag" },
+        400,
+      );
+    }
+  }
   if (!q) return c.json([]);
+  const tagClause =
+    tag !== null
+      ? `AND EXISTS (
+           SELECT 1 FROM thread_tags tt
+           JOIN tags tg ON tg.id = tt.tag_id
+           WHERE tt.thread_id = t.id AND tg.name = ?4 COLLATE NOCASE
+         )`
+      : "";
   const { results } = await c.env.DB.prepare(
     `SELECT DISTINCT t.*, m.address AS mailbox_address, m.color AS mailbox_color,
        COALESCE(
@@ -415,11 +481,21 @@ api.get("/search", async (c) => {
      WHERE messages_fts MATCH ?1
        AND (?2 = 0 OR t.mailbox_id = ?2)
        AND (?3 = 0 OR t.is_read = 0)
+       ${tagClause}
      ORDER BY t.last_message_at DESC LIMIT 50`,
   )
-    .bind(q, mailboxId ?? 0, c.req.query("unread") === "1" ? 1 : 0)
-    .all();
-  return c.json(results);
+    .bind(q, mailboxId ?? 0, c.req.query("unread") === "1" ? 1 : 0, tag ?? "")
+    .all<{ id: number } & Record<string, unknown>>();
+  const tagsByThread = await getTagsForThreads(
+    c.env.DB,
+    results.map((row) => row.id),
+  );
+  return c.json(
+    results.map((row) => ({
+      ...row,
+      tags: tagsByThread.get(row.id) ?? [],
+    })),
+  );
 });
 
 const THREAD_PAGE_SIZE = 50;

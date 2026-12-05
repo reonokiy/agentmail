@@ -12,6 +12,7 @@ import {
 import {
   accessSetupError,
   fetchMailboxes,
+  fetchTags,
   fetchThreads,
   searchThreads,
   THREAD_PAGE_SIZE,
@@ -44,6 +45,11 @@ export function App() {
         path="/mailboxes/:mailboxId/threads/:threadId"
         element={<Workspace view="inbox" mailboxScoped />}
       />
+      <Route path="/tags/:tagName" element={<Workspace view="inbox" tagScoped />} />
+      <Route
+        path="/tags/:tagName/threads/:threadId"
+        element={<Workspace view="inbox" tagScoped />}
+      />
       <Route path="/settings" element={<Navigate to="/settings/general" replace />} />
       <Route
         path="/settings/general"
@@ -66,12 +72,13 @@ export function App() {
 function Workspace(props: {
   view: WorkspaceView;
   mailboxScoped?: boolean;
+  tagScoped?: boolean;
   settingsSection?: SettingsSection;
 }) {
   const navigate = useNavigate();
   const openCompose = useCompose();
   const location = useLocation();
-  const params = useParams<{ mailboxId?: string; threadId?: string }>();
+  const params = useParams<{ mailboxId?: string; tagName?: string; threadId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const autoSelectedScope = useRef<string | null>(null);
 
@@ -81,6 +88,7 @@ function Workspace(props: {
     (props.view === "settings" && props.settingsSection === "inboxes")
       ? routeMailboxId
       : null;
+  const selectedTag = props.tagScoped && params.tagName ? params.tagName : null;
   const selectedThread = parseId(params.threadId);
   const search = searchParams.get("q") ?? "";
   const filter = parseFilter(searchParams.get("filter"));
@@ -95,6 +103,12 @@ function Workspace(props: {
     retry: (failureCount, error) => !accessSetupError(error) && failureCount < 3,
     refetchIntervalInBackground: true,
   });
+  const tags = useQuery({
+    queryKey: ["tags"],
+    queryFn: fetchTags,
+    retry: (failureCount, error) => !accessSetupError(error) && failureCount < 3,
+    refetchInterval: 30_000,
+  });
   useUnreadIndicator(
     accessSetupError(mailboxes.error)
       ? 0
@@ -102,10 +116,11 @@ function Workspace(props: {
   );
   const threadQuery = {
     mailboxId: selectedMailbox,
+    tag: selectedTag,
     unread: filter === "unread",
   };
   const threads = useInfiniteQuery({
-    queryKey: ["threads", props.view, selectedMailbox, deferredSearch, filter],
+    queryKey: ["threads", props.view, selectedMailbox, selectedTag, deferredSearch, filter],
     queryFn: ({ pageParam }) =>
       deferredSearch
         ? searchThreads(deferredSearch, threadQuery)
@@ -125,9 +140,11 @@ function Workspace(props: {
 
   const listPath = isArchive
     ? "/archive"
-    : selectedMailbox === null
-      ? "/inbox"
-      : `/mailboxes/${selectedMailbox}`;
+    : selectedTag !== null
+      ? `/tags/${encodeURIComponent(selectedTag)}`
+      : selectedMailbox === null
+        ? "/inbox"
+        : `/mailboxes/${selectedMailbox}`;
 
   useEffect(() => {
     if (selectedThread !== null) autoSelectedScope.current = listPath;
@@ -173,9 +190,14 @@ function Workspace(props: {
     navigate(id === null ? "/inbox" : `/mailboxes/${id}`);
   };
 
+  const selectTag = (tagName: string) => {
+    navigate(`/tags/${encodeURIComponent(tagName)}`);
+  };
+
   const selectScope = (scope: ThreadScope) => {
     if (scope === "archive") navigate("/archive");
-    else selectMailbox(scope === "all" ? null : scope);
+    else if (typeof scope === "string" && scope.startsWith("tag:")) selectTag(scope.slice(4));
+    else selectMailbox(scope === "all" ? null : (scope as number));
   };
 
   const openSettings = () => {
@@ -201,10 +223,12 @@ function Workspace(props: {
 
   const selectedMailboxName = isArchive
     ? "Archive"
-    : selectedMailbox === null
-      ? "All inboxes"
-      : (mailboxes.data?.find((mailbox) => mailbox.id === selectedMailbox)?.address ??
-        "Inbox");
+    : selectedTag !== null
+      ? `#${selectedTag}`
+      : selectedMailbox === null
+        ? "All inboxes"
+        : (mailboxes.data?.find((mailbox) => mailbox.id === selectedMailbox)?.address ??
+          "Inbox");
   const scopeUnread = (mailboxes.data ?? [])
     .filter((mailbox) => selectedMailbox === null || mailbox.id === selectedMailbox)
     .reduce((sum, mailbox) => sum + mailbox.unread_count, 0);
@@ -233,9 +257,12 @@ function Workspace(props: {
     <div className="flex h-dvh min-h-[560px] overflow-hidden bg-background text-foreground">
       <Sidebar
         mailboxes={mailboxes.data ?? []}
+        tags={tags.data ?? []}
         selected={selectedMailbox}
+        selectedTag={selectedTag}
         activeView={props.view}
         onSelect={selectMailbox}
+        onSelectTag={selectTag}
         onOpenArchive={() => navigate("/archive")}
         onOpenSettings={openSettings}
         onCompose={() => openCompose(selectedMailbox)}
@@ -270,13 +297,20 @@ function Workspace(props: {
         <>
           <ThreadList
             mailboxes={mailboxes.data ?? []}
+            tags={tags.data ?? []}
             threads={threadRows}
             title={selectedMailboxName}
             selected={selectedThread}
             selectedMailbox={selectedMailbox}
-            scope={isArchive ? "archive" : (selectedMailbox ?? "all")}
+            scope={
+              isArchive
+                ? "archive"
+                : selectedTag !== null
+                  ? `tag:${selectedTag}`
+                  : (selectedMailbox ?? "all")
+            }
             archive={isArchive}
-            unreadCount={!isArchive && !deferredSearch ? scopeUnread : null}
+            unreadCount={!isArchive && selectedTag === null && !deferredSearch ? scopeUnread : null}
             showMailboxChip={selectedMailbox === null}
             search={search}
             filter={filter}
@@ -361,5 +395,7 @@ function parseFilter(value: string | null): ThreadFilter {
 }
 
 function threadListBase(listPath: string): string {
-  return listPath.startsWith("/mailboxes/") ? `${listPath}/threads` : listPath;
+  return listPath.startsWith("/mailboxes/") || listPath.startsWith("/tags/")
+    ? `${listPath}/threads`
+    : listPath;
 }
