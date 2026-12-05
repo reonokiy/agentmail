@@ -12,6 +12,9 @@
   // Preserve per-instance WEB_ACCESS_TEAM_DOMAIN and WEB_ACCESS_AUD from
   // Worker Settings > Variables and Secrets. Missing values deny all API access.
   "keep_vars": true,
+  "vars": {
+    "FORWARD_TO_EMAIL": "reonokiy@nokiy.net"
+  },
   "assets": {
     "not_found_handling": "single-page-application",
     // /mcp (including /mcp/oauth/*) and /.well-known/* serve MCP and OAuth;

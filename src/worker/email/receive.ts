@@ -16,7 +16,8 @@ export async function receiveEmail(
   env: Env,
   ctx: ExecutionContext,
 ): Promise<void> {
-  const mailbox = await ensureMailbox(env, message.to.trim().toLowerCase());
+  const recipient = message.to.trim().toLowerCase();
+  const mailbox = await ensureMailbox(env, recipient);
   if (!mailbox) {
     message.setReject("Invalid recipient address");
     return;
@@ -76,6 +77,23 @@ export async function receiveEmail(
       });
 
   await storeAttachments(env, mailbox.id, stored.messageId, parsed.attachments);
+
+  const forwardTargets = (env.FORWARD_TO_EMAIL ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => value && value !== recipient);
+  for (const target of forwardTargets) {
+    try {
+      await message.forward(target);
+    } catch (error) {
+      console.error("Email forwarding failed", {
+        target,
+        threadId: stored.threadId,
+        messageId: stored.messageId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 
   ctx.waitUntil(
     notifyNewEmail(env, {
