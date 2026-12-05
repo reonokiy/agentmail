@@ -111,7 +111,7 @@ function oauthError(
   scope?: string,
 ): Response {
   const challenge = [
-    'Bearer realm="Mailroom"',
+    'Bearer realm="AgentMail"',
     `error="${error}"`,
     `error_description="${description}"`,
     `resource_metadata="${origin}/.well-known/oauth-protected-resource${MCP_ROUTE}"`,
@@ -159,7 +159,7 @@ function getOAuthProvider(origin: string, web: WebHandler): OAuthProvider<McpWor
       : {}),
     scopes_supported: [MCP_READ_SCOPE, MCP_SEND_SCOPE],
     bearer_methods_supported: ["header"],
-    resource_name: "Mailroom",
+    resource_name: "AgentMail",
   },
   accessTokenTTL: 15 * 60,
   refreshTokenTTL: 30 * 24 * 60 * 60,

@@ -26,7 +26,7 @@ export function Sidebar(props: {
           className="h-5 w-5 shrink-0 object-contain"
         />
         <p className="min-w-0 truncate text-sm font-semibold tracking-[-0.01em] text-foreground">
-          Mailroom
+          AgentMail
         </p>
       </div>
 

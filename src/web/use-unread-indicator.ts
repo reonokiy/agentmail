@@ -10,7 +10,7 @@ export function useUnreadIndicator(unreadCount: number | undefined) {
     const originalHref = icon?.getAttribute("href");
     let cancelled = false;
 
-    document.title = unreadCount > 0 ? `(${unreadCount}) Mailroom` : "Mailroom";
+    document.title = unreadCount > 0 ? `(${unreadCount}) AgentMail` : "AgentMail";
 
     if (icon && originalHref && unreadCount > 0) {
       const image = new Image();
