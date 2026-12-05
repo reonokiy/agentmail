@@ -152,11 +152,10 @@ function getOAuthProvider(origin: string, web: WebHandler): OAuthProvider<McpWor
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [MCP_READ_SCOPE, MCP_SEND_SCOPE],
   resourceMetadata: {
-    // Production origins are always HTTPS. Local http://localhost dev derives
-    // these per request because the provider only accepts HTTPS issuers.
-    ...(origin.startsWith("https://")
-      ? { resource: `${origin}${MCP_ROUTE}`, authorization_servers: [origin] }
-      : {}),
+    // Production origins are always HTTPS. Local http://localhost dev falls back
+    // to a placeholder HTTPS resource URI because the provider requires HTTPS.
+    resource: origin.startsWith("https://") ? `${origin}${MCP_ROUTE}` : `https://localhost${MCP_ROUTE}`,
+    ...(origin.startsWith("https://") ? { authorization_servers: [origin] } : {}),
     scopes_supported: [MCP_READ_SCOPE, MCP_SEND_SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "AgentMail",
@@ -164,8 +163,6 @@ function getOAuthProvider(origin: string, web: WebHandler): OAuthProvider<McpWor
   accessTokenTTL: 15 * 60,
   refreshTokenTTL: 30 * 24 * 60 * 60,
   clientRegistrationTTL: 90 * 24 * 60 * 60,
-  allowPlainPKCE: false,
-  allowImplicitFlow: false,
   tokenExchangeCallback(options) {
     return {
       accessTokenProps: {
