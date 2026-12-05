@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS thread_labels;
+DROP TABLE IF EXISTS labels;

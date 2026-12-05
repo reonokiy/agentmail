@@ -1,9 +1,7 @@
 # Mailroom
 
 A self-hosted email system shared by humans and AI agents. Humans read, compose, and reply
-through a Gmail-style web UI; agents read and send through MCP. Inbound mail
-can be triaged with automatic labels and answered by an agent-drafted reply,
-held for one-click human approval.
+through a Gmail-style web UI; external AI agents read and send through MCP.
 
 Runs entirely on Cloudflare: Workers, Email Routing, D1, R2, and Web Push.
 
@@ -25,18 +23,16 @@ Runs entirely on Cloudflare: Workers, Email Routing, D1, R2, and Web Push.
 
 - **Unified inbox**: multiple addresses and domains in one workspace, or one Inbox at a time.
 - **Compose and reply**: new mail and threaded replies, with attachments.
-- **Search and triage**: full-text search, unread/draft filters, bulk mark-read and archive, and restore archived conversations.
+- **Search and triage**: full-text search, unread filter, bulk mark-read and archive, and restore archived conversations.
 - **Browser notifications**: opt-in Web Push alerts for new messages.
 
-**AI assistance**
+**MCP for external agents**
 
-- **Reply drafts**: per-Inbox drafting guided by custom instructions and playbooks. Every draft waits for your approval before it is sent.
-- **Automatic labels**: natural-language rules that tag incoming mail.
-- **MCP for external agents**: agents can read conversations, reply, and send new mail through scoped OAuth access, with idempotent sends and a daily limit.
+- **Scoped OAuth access**: external agents can read conversations, reply, and send new mail through MCP, with idempotent sends and a daily limit.
 
 **Self-hosted on Cloudflare**
 
-- **Your account, your data**: runs on Workers, D1, R2, and Queues in your own Cloudflare account.
+- **Your account, your data**: runs on Workers, D1, R2, and KV in your own Cloudflare account.
 - **One-click deploy**: resources and database migrations are provisioned automatically.
 - **Protected by Cloudflare Access**: the web app and MCP consent share one sign-in, and the API fails closed.
 
@@ -62,13 +58,10 @@ Every step, plus updates, manual setup, and troubleshooting, is in the
 
 ## How it works
 
-One Worker serves the web app, the API, inbound email, the draft queue, and the
-MCP server.
+One Worker serves the web app, the API, inbound email, and the MCP server.
 
 ```
 inbound email ──► Email Routing ──► email() handler ──► D1 + R2 (raw MIME / attachments)
-                                                          │
-                                              Queue ──► Draft Run ──► Agent Draft
                                                           │
 web UI (React SPA) ──► /api (Hono) ───────────────────────┤
 external agents ──► OAuth 2.1 ──► /mcp (MCP 2026-07-28) ─┤
@@ -81,8 +74,8 @@ new inbound Message ──► Web Push ──► subscribed browsers
 ### Inboxes and conversations
 
 - **Multiple inboxes, one workspace.** Every receiving address is a row in
-  `mailboxes`; the unified view queries across all of them. Mailboxes are added
-  explicitly in Settings, and unknown recipient addresses are rejected.
+  `mailboxes`; the unified view queries across all of them. Mailboxes (and their
+  domains) are created automatically when inbound mail arrives through Email Routing.
 - **Threading** follows RFC headers (`In-Reply-To` / `References`) with a
   sender-aware, reply-only normalized-subject fallback. New inbound mail
   reopens an archived Conversation.
@@ -90,20 +83,6 @@ new inbound Message ──► Web Push ──► subscribed browsers
   from the Conversation. Outbound replies and new mail can carry attachments
   (≤3 MB total, staged in R2 alongside the attempt), and replies prefer the
   sender's `Reply-To` address.
-- **Auto labels**: each Inbox can define labels (e.g. `guest-post`,
-  `link-exchange`) with a natural-language match condition. New inbound mail is
-  evaluated once with the `typesafe/jev` model and tagged with every matching
-  label; replies are never labeled.
-
-### AI drafting
-
-- **Off by default.** Each Inbox has its own instructions and playbooks.
-  Drafting starts only after you enable **Draft replies to new messages**; it
-  writes a draft for approval and never sends on its own.
-- **Reliable drafting**: each latest inbound Message gets a retryable Draft Run
-  on Cloudflare Queues. Stale runs cannot overwrite a newer Agent Draft.
-- **Loop prevention**: auto-submitted senders (RFC 3834, `Precedence: bulk`,
-  list mail) are flagged and never receive automated replies.
 
 ### Sending
 
@@ -189,9 +168,9 @@ npm run db:seed:local
 npm run dev
 ```
 
-Local development uses `wrangler.dev.jsonc`, which omits the AI and outbound
-email bindings. Inbound handling, the API, and the web UI remain available;
-sending a real reply requires the deployed Worker.
+Local development uses `wrangler.dev.jsonc`, which omits the outbound email
+binding. Inbound handling, the API, and the web UI remain available; sending a
+real reply requires the deployed Worker.
 
 ### Test the inbound pipeline
 
@@ -219,17 +198,17 @@ npm test        # unit tests in tests/
 - `/inbox` and `/inbox/:threadId` — unified inbox and a selected conversation
 - `/mailboxes/:mailboxId` — one Inbox
 - `/mailboxes/:mailboxId/threads/:threadId` — a conversation within that Inbox
-- `/settings/inboxes/:mailboxId` — Base Instructions and Playbooks for an Inbox
-- `/settings/general` — workspace-wide settings, including browser notifications
+- `/settings/inboxes/:mailboxId` — Inbox setup and deletion
+- `/settings/general` — workspace-wide settings, including browser notifications and MCP
 
-Search and conversation filters are URL parameters (`?q=...&filter=unread|drafts`),
+Search and conversation filters are URL parameters (`?q=...&filter=unread`),
 so refresh, browser history, and shared links preserve the current view.
 
 ### Project layout
 
 ```
 src/web/      React SPA
-src/worker/   Worker: API, inbound email, drafting agent, notifications
+src/worker/   Worker: API, inbound email, notifications
 src/mcp/      MCP server and OAuth authorization
 src/shared/   Code shared by the web app and Worker
 migrations/   D1 schema migrations
@@ -239,9 +218,7 @@ docs/         Deployment guide
 
 ## Roadmap
 
-- [x] Triage: per-inbox auto labels via `typesafe/jev` classification on new inbound mail
 - [x] Full-text search in the conversation list (`/api/search` on `messages_fts`)
-- [ ] External tools for the draft agent (for example Stripe or product databases)
 - [ ] Delivery and bounce status inside the Conversation (available today in Cloudflare Email Logs)
 
 ## License

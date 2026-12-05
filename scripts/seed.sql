@@ -3,13 +3,9 @@ INSERT INTO domains (name, status, activated_at) VALUES
   ('yourdomain.com', 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   ('otherdomain.com', 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
-INSERT INTO mailboxes (address, domain_id, color, agent_mode, agent_instructions) VALUES
-  ('support@yourdomain.com', 1, '#6366f1', 'draft', 'Product A is a subscription service for independent creators. Be warm, concise, and transparent. Never claim an action was completed unless it has been verified.'),
-  ('help@otherdomain.com', 2, '#10b981', 'off', 'Product B is an account management service. Reply clearly and ask one focused question at a time.');
-
-INSERT INTO playbooks (mailbox_id, name, when_to_use, instructions, example_reply, enabled) VALUES
-  (1, 'Refund requests', 'Use when a customer asks to cancel a charge, reverse a payment, or receive a refund.', 'Acknowledge the request. State only facts confirmed in the conversation. If the payment cannot be verified, ask for the billing email. Do not promise an exact arrival date.', 'Thanks for reaching out. I found the charge and have submitted the refund. It usually appears on the original payment method within 5–10 business days.', 1),
-  (1, 'Duplicate charges', 'Use when a customer reports being charged more than once for the same purchase.', 'Confirm which charges are duplicates before promising a refund. Explain which charge will remain and give a realistic processing window.', NULL, 1);
+INSERT INTO mailboxes (address, domain_id, color) VALUES
+  ('support@yourdomain.com', 1, '#6366f1'),
+  ('help@otherdomain.com', 2, '#10b981');
 
 INSERT INTO threads (mailbox_id, subject, normalized_subject, snippet, is_read, message_count, last_message_at) VALUES
   (1, 'Refund request for order #1234', 'refund request for order #1234', 'Hi, I was charged twice for my subscription last week...', 0, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -24,11 +20,3 @@ INSERT INTO messages (thread_id, message_id, direction, sent_by, from_address, f
 On Thu, Aug 20, 2026 at 9:00 PM Product B Support <help@otherdomain.com> wrote:
 > Hi Bob, sorry about that. Could you tell me roughly when you last
 > logged in successfully?');
-
-INSERT INTO drafts (thread_id, text_body, created_by, agent_notes, playbook_id, status) VALUES
-  (1, 'Hi Alice,
-
-Thanks for reaching out. I checked order #1234 and confirmed a duplicate charge on your subscription. I''ve issued a refund for the second charge — it should appear on your statement within 5-7 business days.
-
-Best,
-Product A Support', 'agent', 'Looked up order #1234 in Stripe: two identical charges 3 minutes apart on the same card. Classic double-submit. Refunded the newer one.', 1, 'pending');

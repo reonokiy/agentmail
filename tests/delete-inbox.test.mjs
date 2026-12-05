@@ -110,23 +110,12 @@ function makeFixture() {
       (200, 20, '<sibling@example.com>', 'inbound', 'customer@example.net', 'Sibling', 'Sibling body', 'raw/2/sibling.eml');
     INSERT INTO attachments (id, message_id, content_type, size, r2_key)
     VALUES (1000, 100, 'text/plain', 6, 'attachments/1/100/file');
-    INSERT INTO playbooks (id, mailbox_id, name, when_to_use, instructions)
-    VALUES (1000, 1, 'Returns', 'A return request', 'Reply carefully');
-    INSERT INTO drafts
-      (id, thread_id, text_body, created_by, playbook_id, source_inbound_message_id)
-    VALUES (1000, 10, 'Draft', 'agent', 1000, 100);
-    INSERT INTO draft_runs
-      (id, thread_id, inbound_message_id, status, draft_id)
-    VALUES (1000, 10, 100, 'ready', 1000);
     INSERT INTO reply_attempts
       (id, thread_id, inbound_message_id, draft_id, status, text_body, to_addresses)
-    VALUES ('reply-sent', 10, 100, 1000, 'sent', 'Reply', '["customer@example.net"]');
+    VALUES ('reply-sent', 10, 100, NULL, 'sent', 'Reply', '["customer@example.net"]');
     INSERT INTO outbound_attempts
       (id, mailbox_id, thread_id, status, to_addresses, subject, text_body)
     VALUES ('outbound-sent', 1, 10, 'sent', '["customer@example.net"]', 'Target', 'Sent');
-    INSERT INTO labels (id, mailbox_id, name, condition)
-    VALUES (500, 1, 'guest-post', 'A guest post pitch');
-    INSERT INTO thread_labels (thread_id, label_id) VALUES (10, 500);
   `);
 
   const RAW = new FakeR2([
@@ -157,13 +146,8 @@ test("deleting an inbox removes its data and objects but keeps its domain and si
     "threads",
     "messages",
     "attachments",
-    "drafts",
-    "draft_runs",
     "reply_attempts",
     "outbound_attempts",
-    "playbooks",
-    "labels",
-    "thread_labels",
   ]) {
     assert.equal(count(fixture.database, table), table === "threads" || table === "messages" ? 1 : 0);
   }

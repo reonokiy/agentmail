@@ -26,17 +26,8 @@
       "RAW": {
         "description": "Private storage for original emails and attachments. Requires R2 to be enabled on your Cloudflare account."
       },
-      "AI": {
-        "description": "Workers AI generates drafts and classifies inbound email. Usage is billed to your Cloudflare account."
-      },
       "EMAIL": {
         "description": "Outbound email. Enable Email Sending and onboard your sender domain after deployment; arbitrary recipients require Workers Paid."
-      },
-      "DRAFT_QUEUE": {
-        "description": "Runs AI drafts asynchronously, with automatic retries. Use a queue dedicated to this instance."
-      },
-      "DRAFT_DLQ": {
-        "description": "Keeps failed draft jobs after retries are exhausted. Use a separate queue dedicated to this instance."
       },
       "OAUTH_KV": {
         "description": "Stores OAuth clients and tokens for the built-in MCP server at `/mcp`. Use a namespace dedicated to this instance."
@@ -50,7 +41,6 @@
     "@pushforge/builder": "^2.0.5",
     "@tanstack/react-query": "^5.59.0",
     "agents": "0.22.0",
-    "ai": "^7.0.70",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "hono": "^4.6.0",
@@ -64,7 +54,6 @@
     "shadcn": "^4.18.0",
     "tailwind-merge": "^3.6.0",
     "tw-animate-css": "^1.4.0",
-    "workers-ai-provider": "^4.0.0",
     "zod": "^4.5.4"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
-// Local-dev-only config: no `ai` / `send_email` bindings, because both force a
-// remote proxy session (blocked by Cloudflare Access on this account) and
-// neither is needed for UI iteration. Deploys use wrangler.jsonc.
+// Local-dev-only config: no `send_email` binding, because it forces a remote
+// proxy session (blocked by Cloudflare Access on this account) and is not
+// needed for UI iteration. Deploys use wrangler.jsonc.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mailroom",
@@ -36,21 +36,5 @@
       "binding": "RAW",
       "bucket_name": "mailroom-raw"
     }
-  ],
-  "queues": {
-    "producers": [
-      {
-        "binding": "DRAFT_QUEUE",
-        "queue": "mailroom-drafts-dev"
-      }
-    ],
-    "consumers": [
-      {
-        "queue": "mailroom-drafts-dev",
-        "max_batch_size": 5,
-        "max_batch_timeout": 1,
-        "max_retries": 1
-      }
-    ]
-  }
+  ]
 }

@@ -11,7 +11,6 @@ import {
 } from "react-router";
 import {
   accessSetupError,
-  fetchLabels,
   fetchMailboxes,
   fetchThreads,
   searchThreads,
@@ -85,7 +84,6 @@ function Workspace(props: {
   const selectedThread = parseId(params.threadId);
   const search = searchParams.get("q") ?? "";
   const filter = parseFilter(searchParams.get("filter"));
-  const activeLabel = parseId(searchParams.get("label") ?? undefined);
   const deferredSearch = useDeferredValue(search.trim());
   const isArchive = props.view === "archive";
   const isMailView = props.view !== "settings";
@@ -102,14 +100,12 @@ function Workspace(props: {
       ? 0
       : mailboxes.data?.reduce((sum, mailbox) => sum + mailbox.unread_count, 0),
   );
-  const labels = useQuery({ queryKey: ["labels"], queryFn: () => fetchLabels() });
   const threadQuery = {
     mailboxId: selectedMailbox,
-    labelId: activeLabel,
     unread: filter === "unread",
   };
   const threads = useInfiniteQuery({
-    queryKey: ["threads", props.view, selectedMailbox, deferredSearch, activeLabel, filter],
+    queryKey: ["threads", props.view, selectedMailbox, deferredSearch, filter],
     queryFn: ({ pageParam }) =>
       deferredSearch
         ? searchThreads(deferredSearch, threadQuery)
@@ -123,15 +119,7 @@ function Workspace(props: {
     },
     placeholderData: keepPreviousData,
     enabled: isMailView,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.some(
-          (thread) =>
-            thread.draft_run_status === "queued" || thread.draft_run_status === "generating",
-        ),
-      )
-        ? 3_000
-        : 30_000,
+    refetchInterval: 30_000,
   });
   const threadRows = threads.data?.pages.flat() ?? [];
 
@@ -177,8 +165,7 @@ function Workspace(props: {
       selectedMailbox !== null ||
       !mailboxes.data?.length
     ) return;
-    const defaultMailbox =
-      mailboxes.data.find((mailbox) => mailbox.agent_mode !== "off") ?? mailboxes.data[0];
+    const defaultMailbox = mailboxes.data[0];
     navigate(`/settings/inboxes/${defaultMailbox.id}`, { replace: true });
   }, [mailboxes.data, navigate, props.settingsSection, props.view, selectedMailbox]);
 
@@ -196,14 +183,11 @@ function Workspace(props: {
   };
 
   const openInboxSettings = () => {
-    const mailboxId =
-      selectedMailbox ??
-      mailboxes.data?.find((mailbox) => mailbox.agent_mode !== "off")?.id ??
-      mailboxes.data?.[0]?.id;
+    const mailboxId = selectedMailbox ?? mailboxes.data?.[0]?.id;
     navigate(mailboxId ? `/settings/inboxes/${mailboxId}` : "/settings/inboxes");
   };
 
-  const updateQuery = (key: "q" | "filter" | "label", value: string, defaultValue = "") => {
+  const updateQuery = (key: "q" | "filter", value: string, defaultValue = "") => {
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -232,7 +216,6 @@ function Workspace(props: {
     !threads.isPlaceholderData &&
     deferredSearch === "" &&
     filter === "all" &&
-    activeLabel === null &&
     threadRows.length === 0;
 
   const setupError = accessSetupError(mailboxes.error);
@@ -288,17 +271,15 @@ function Workspace(props: {
           <ThreadList
             mailboxes={mailboxes.data ?? []}
             threads={threadRows}
-            labels={labels.data ?? []}
             title={selectedMailboxName}
             selected={selectedThread}
             selectedMailbox={selectedMailbox}
             scope={isArchive ? "archive" : (selectedMailbox ?? "all")}
             archive={isArchive}
-            unreadCount={!isArchive && !deferredSearch && activeLabel === null ? scopeUnread : null}
+            unreadCount={!isArchive && !deferredSearch ? scopeUnread : null}
             showMailboxChip={selectedMailbox === null}
             search={search}
             filter={filter}
-            activeLabel={activeLabel}
             loading={threads.isLoading}
             fetching={threads.isFetching && !threads.isFetchingNextPage}
             hasMore={threads.hasNextPage}
@@ -309,7 +290,6 @@ function Workspace(props: {
             emptyInbox={inboxIsEmpty}
             onSearch={(query) => updateQuery("q", query)}
             onFilter={(nextFilter) => updateQuery("filter", nextFilter, "all")}
-            onSelectLabel={(id) => updateQuery("label", id === null ? "" : String(id))}
             onSelectScope={selectScope}
             onOpenSettings={openSettings}
             onCompose={() => openCompose(selectedMailbox)}

@@ -22,8 +22,6 @@ interface Env {
   DB: D1Database;
   RAW: R2Bucket;
   EMAIL: OutboundEmailBinding;
-  AI: Ai;
-  DRAFT_QUEUE: Queue<{ runId: number }>;
   OAUTH_KV: KVNamespace;
   MCP_SEND_ENABLED?: string;
   MCP_DAILY_SEND_LIMIT?: string;

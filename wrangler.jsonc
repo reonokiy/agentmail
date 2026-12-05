@@ -41,9 +41,6 @@
       "binding": "OAUTH_KV"
     }
   ],
-  "ai": {
-    "binding": "AI"
-  },
   "send_email": [
     {
       // Sender domains must be onboarded to Email Service (dashboard > Email Service).
@@ -57,29 +54,6 @@
       "bucket_name": "mailroom-raw"
     }
   ],
-  "queues": {
-    "producers": [
-      {
-        "binding": "DRAFT_QUEUE",
-        "queue": "mailroom-drafts"
-      },
-      {
-        // Declare the DLQ as a binding so template deployments provision it too.
-        // The consumer below routes exhausted retries here; app code does not send to it.
-        "binding": "DRAFT_DLQ",
-        "queue": "mailroom-drafts-dlq"
-      }
-    ],
-    "consumers": [
-      {
-        "queue": "mailroom-drafts",
-        "max_batch_size": 5,
-        "max_batch_timeout": 5,
-        "max_retries": 3,
-        "dead_letter_queue": "mailroom-drafts-dlq"
-      }
-    ]
-  },
   "observability": {
     "enabled": true
   }

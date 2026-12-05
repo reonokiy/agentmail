@@ -27,7 +27,6 @@ const inboxSchema = z.object({
   id: z.string(),
   address: z.string(),
   unread_count: z.number(),
-  ai_drafting: z.boolean(),
   can_send: z.boolean(),
 });
 
@@ -41,8 +40,6 @@ const conversationSummarySchema = z.object({
   status: z.enum(["open", "archived", "needs_human"]),
   unread: z.boolean(),
   message_count: z.number(),
-  has_pending_draft: z.boolean(),
-  ai_status: z.enum(["queued", "generating", "ready", "failed", "superseded"]).nullable(),
   last_message_direction: z.enum(["inbound", "outbound"]).nullable(),
   last_message_at: z.string(),
 });
@@ -210,20 +207,6 @@ export function createMailroomServer(env: McpEnv, identity: McpIdentity): McpSer
           })),
           created_at: z.string(),
         })),
-        pending_drafts: z.array(z.object({
-          id: z.string(),
-          text: z.string(),
-          text_truncated: z.boolean(),
-          created_by: z.enum(["human", "agent"]),
-          agent_notes: z.string().nullable(),
-          created_at: z.string(),
-        })),
-        ai_drafting: z.object({
-          status: z.enum(["queued", "generating", "ready", "failed", "superseded"]),
-          error: z.string().nullable(),
-          started_at: z.string().nullable(),
-          finished_at: z.string().nullable(),
-        }).nullable(),
         messages_truncated: z.boolean(),
       }),
       annotations: {

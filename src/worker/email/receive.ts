@@ -1,7 +1,5 @@
 import PostalMime, { type Attachment, type Email } from "postal-mime";
-import { enqueueDraftRun } from "../agent/runs";
 import { splitQuotedTail } from "../../shared/quote";
-import { labelNewThread } from "./label";
 import { notifyNewEmail } from "../notifications/push";
 import {
   addressOf,
@@ -18,9 +16,9 @@ export async function receiveEmail(
   env: Env,
   ctx: ExecutionContext,
 ): Promise<void> {
-  const mailbox = await findMailbox(env, message.to.trim().toLowerCase());
+  const mailbox = await ensureMailbox(env, message.to.trim().toLowerCase());
   if (!mailbox) {
-    message.setReject("Inbox not configured");
+    message.setReject("Invalid recipient address");
     return;
   }
 
@@ -30,17 +28,11 @@ export async function receiveEmail(
   const messageId = parsed.messageId ?? `<raw-${fingerprint}@mailroom.invalid>`;
 
   const duplicate = await env.DB.prepare(
-    `SELECT msg.id, msg.thread_id, msg.is_auto_submitted
-     FROM messages msg WHERE msg.message_id = ?`,
+    "SELECT id FROM messages WHERE message_id = ?",
   )
     .bind(messageId)
-    .first<{ id: number; thread_id: number; is_auto_submitted: number }>();
-  if (duplicate) {
-    if (mailbox.agent_mode !== "off" && !duplicate.is_auto_submitted) {
-      await enqueueIfExternal(env, duplicate.thread_id, duplicate.id, parsed);
-    }
-    return;
-  }
+    .first<{ id: number }>();
+  if (duplicate) return;
 
   const rawKey = `raw/${mailbox.id}/${fingerprint}.eml`;
   await env.RAW.put(rawKey, rawBuffer, {
@@ -85,18 +77,6 @@ export async function receiveEmail(
 
   await storeAttachments(env, mailbox.id, stored.messageId, parsed.attachments);
 
-  if (existingThreadId === null) {
-    ctx.waitUntil(
-      labelNewThread(env, stored.threadId, stored.messageId).catch((error) => {
-        console.error("Auto-label task failed", {
-          threadId: stored.threadId,
-          messageId: stored.messageId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }),
-    );
-  }
-
   ctx.waitUntil(
     notifyNewEmail(env, {
       threadId: stored.threadId,
@@ -105,33 +85,42 @@ export async function receiveEmail(
       subject,
     }).catch((error) => console.error("Browser notification task failed", error)),
   );
-
-  if (mailbox.agent_mode !== "off" && !isAutoSubmitted(parsed)) {
-    await enqueueIfExternal(env, stored.threadId, stored.messageId, parsed);
-  }
 }
 
-async function enqueueIfExternal(
-  env: Env,
-  threadId: number,
-  inboundMessageId: number,
-  parsed: Email,
-): Promise<void> {
-  const sender = addressOf(parsed.from);
-  if (!sender) return;
-  const fromOurAddress = await env.DB.prepare("SELECT id FROM mailboxes WHERE address = ?")
-    .bind(sender)
-    .first();
-  if (!fromOurAddress) await enqueueDraftRun(env, threadId, inboundMessageId);
-}
-
-async function findMailbox(
+async function ensureMailbox(
   env: Env,
   address: string,
-): Promise<{ id: number; agent_mode: string } | null> {
-  return env.DB.prepare("SELECT id, agent_mode FROM mailboxes WHERE address = ?")
+): Promise<{ id: number } | null> {
+  const existing = await env.DB.prepare("SELECT id FROM mailboxes WHERE address = ?")
     .bind(address)
-    .first<{ id: number; agent_mode: string }>();
+    .first<{ id: number }>();
+  if (existing) return existing;
+
+  const at = address.lastIndexOf("@");
+  if (at <= 0 || at === address.length - 1) return null;
+  const domainName = address.slice(at + 1);
+
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO domains (name, status, activated_at)
+     VALUES (?, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+  )
+    .bind(domainName)
+    .run();
+
+  const domain = await env.DB.prepare("SELECT id FROM domains WHERE name = ?")
+    .bind(domainName)
+    .first<{ id: number }>();
+  if (!domain) return null;
+
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO mailboxes (address, domain_id) VALUES (?, ?)",
+  )
+    .bind(address, domain.id)
+    .run();
+
+  return env.DB.prepare("SELECT id FROM mailboxes WHERE address = ?")
+    .bind(address)
+    .first<{ id: number }>();
 }
 
 async function resolveThread(

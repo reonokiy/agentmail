@@ -70,20 +70,12 @@ export async function deleteInbox(
        WHERE mailbox_id = ? OR thread_id IN (${threadIds})`,
     ).bind(inbox.id, inbox.id),
     env.DB.prepare(
-      `DELETE FROM draft_runs WHERE thread_id IN (${threadIds})`,
-    ).bind(inbox.id),
-    env.DB.prepare(
       `DELETE FROM drafts WHERE thread_id IN (${threadIds})`,
-    ).bind(inbox.id),
-    env.DB.prepare(
-      `DELETE FROM thread_labels WHERE thread_id IN (${threadIds})`,
     ).bind(inbox.id),
     env.DB.prepare(
       `DELETE FROM messages WHERE thread_id IN (${threadIds})`,
     ).bind(inbox.id),
     env.DB.prepare("DELETE FROM threads WHERE mailbox_id = ?").bind(inbox.id),
-    env.DB.prepare("DELETE FROM playbooks WHERE mailbox_id = ?").bind(inbox.id),
-    env.DB.prepare("DELETE FROM labels WHERE mailbox_id = ?").bind(inbox.id),
     env.DB.prepare("DELETE FROM mailboxes WHERE id = ?").bind(inbox.id),
   ]);
 

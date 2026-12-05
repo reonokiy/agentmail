@@ -26,13 +26,11 @@ interface ConversationRow {
   last_message_at: string;
   last_direction: "inbound" | "outbound" | null;
   correspondent: string | null;
-  pending_draft_count: number;
-  draft_run_status: string | null;
 }
 
 export async function listInboxes(env: InboxDataEnv) {
   const { results } = await env.DB.prepare(
-    `SELECT m.id, m.address, m.agent_mode,
+    `SELECT m.id, m.address,
        CASE WHEN d.status = 'active' THEN 1 ELSE 0 END AS can_send,
        (SELECT COUNT(*) FROM threads t
         WHERE t.mailbox_id = m.id AND t.is_read = 0 AND t.status != 'archived') AS unread_count
@@ -41,7 +39,6 @@ export async function listInboxes(env: InboxDataEnv) {
   ).all<{
     id: number;
     address: string;
-    agent_mode: "off" | "draft" | "auto";
     can_send: number;
     unread_count: number;
   }>();
@@ -51,7 +48,6 @@ export async function listInboxes(env: InboxDataEnv) {
       id: entityId("inbox", inbox.id),
       address: inbox.address,
       unread_count: inbox.unread_count,
-      ai_drafting: inbox.agent_mode !== "off",
       can_send: inbox.can_send === 1,
     })),
   };
@@ -101,20 +97,7 @@ export async function searchConversations(env: InboxDataEnv, input: SearchConver
          WHEN latest_message.direction = 'outbound'
            THEN 'To: ' || COALESCE(json_extract(latest_message.to_addresses, '$[0]'), '')
          ELSE COALESCE(latest_message.from_name, latest_message.from_address)
-       END AS correspondent,
-       (SELECT COUNT(*) FROM drafts d
-        WHERE d.thread_id = t.id AND d.status = 'pending'
-          AND d.source_inbound_message_id = (
-            SELECT li.id FROM messages li
-            WHERE li.thread_id = t.id AND li.direction = 'inbound'
-            ORDER BY li.created_at DESC, li.id DESC LIMIT 1
-          )) AS pending_draft_count,
-       (SELECT dr.status FROM draft_runs dr
-        WHERE dr.inbound_message_id = (
-          SELECT li.id FROM messages li
-          WHERE li.thread_id = t.id AND li.direction = 'inbound'
-          ORDER BY li.created_at DESC, li.id DESC LIMIT 1
-        ) ORDER BY dr.created_at DESC, dr.id DESC LIMIT 1) AS draft_run_status
+       END AS correspondent
      FROM threads t
      JOIN mailboxes m ON m.id = t.mailbox_id
      LEFT JOIN messages latest_message ON latest_message.id = (
@@ -142,8 +125,6 @@ export async function searchConversations(env: InboxDataEnv, input: SearchConver
       status: conversation.status,
       unread: conversation.is_read === 0,
       message_count: conversation.message_count,
-      has_pending_draft: conversation.pending_draft_count > 0,
-      ai_status: conversation.draft_run_status,
       last_message_direction: conversation.last_direction,
       last_message_at: conversation.last_message_at,
     })),
@@ -174,61 +155,30 @@ export async function getConversation(env: InboxDataEnv, id: number, limit: numb
     }>();
   if (!thread) return null;
 
-  const [messageResult, draftResult, draftRun] = await Promise.all([
-    env.DB.prepare(
-      `SELECT * FROM (
-         SELECT id, direction, sent_by, from_address, from_name, to_addresses,
-           subject, reply_to_addresses,
-           substr(COALESCE(text_body, ''), 1, 20000) AS text_body,
-           length(COALESCE(text_body, '')) > 20000 AS text_truncated, created_at
-         FROM messages WHERE thread_id = ?
-         ORDER BY created_at DESC, id DESC LIMIT ?
-       ) ORDER BY created_at, id`,
-    )
-      .bind(id, limit)
-      .all<{
-        id: number;
-        direction: "inbound" | "outbound";
-        sent_by: "external" | "human" | "agent";
-        from_address: string;
-        from_name: string | null;
-        to_addresses: string;
-        subject: string;
-        reply_to_addresses: string;
-        text_body: string | null;
-        text_truncated: number;
-        created_at: string;
-      }>(),
-    env.DB.prepare(
-      `SELECT id, substr(text_body, 1, 20000) AS text_body,
-         length(text_body) > 20000 AS text_truncated,
-         created_by, agent_notes, status, created_at
-       FROM drafts WHERE thread_id = ? AND status = 'pending'
-       ORDER BY created_at, id`,
-    )
-      .bind(id)
-      .all<{
-        id: number;
-        text_body: string;
-        text_truncated: number;
-        created_by: "human" | "agent";
-        agent_notes: string | null;
-        status: "pending";
-        created_at: string;
-      }>(),
-    env.DB.prepare(
-      `SELECT status, error, started_at, finished_at
-       FROM draft_runs WHERE thread_id = ?
-       ORDER BY created_at DESC, id DESC LIMIT 1`,
-    )
-      .bind(id)
-      .first<{
-        status: string;
-        error: string | null;
-        started_at: string | null;
-        finished_at: string | null;
-      }>(),
-  ]);
+  const messageResult = await env.DB.prepare(
+    `SELECT * FROM (
+       SELECT id, direction, sent_by, from_address, from_name, to_addresses,
+         subject, reply_to_addresses,
+         substr(COALESCE(text_body, ''), 1, 20000) AS text_body,
+         length(COALESCE(text_body, '')) > 20000 AS text_truncated, created_at
+       FROM messages WHERE thread_id = ?
+       ORDER BY created_at DESC, id DESC LIMIT ?
+     ) ORDER BY created_at, id`,
+  )
+    .bind(id, limit)
+    .all<{
+      id: number;
+      direction: "inbound" | "outbound";
+      sent_by: "external" | "human" | "agent";
+      from_address: string;
+      from_name: string | null;
+      to_addresses: string;
+      subject: string;
+      reply_to_addresses: string;
+      text_body: string | null;
+      text_truncated: number;
+      created_at: string;
+    }>();
 
   const messageIds = messageResult.results.map((message) => message.id);
   const attachmentsByMessage = new Map<number, Array<Record<string, unknown>>>();
@@ -292,15 +242,6 @@ export async function getConversation(env: InboxDataEnv, id: number, limit: numb
       attachments: attachmentsByMessage.get(message.id) ?? [],
       created_at: message.created_at,
     })),
-    pending_drafts: draftResult.results.map((draft) => ({
-      id: entityId("draft", draft.id),
-      text: draft.text_body,
-      text_truncated: draft.text_truncated === 1,
-      created_by: draft.created_by,
-      agent_notes: draft.agent_notes,
-      created_at: draft.created_at,
-    })),
-    ai_drafting: draftRun ?? null,
     messages_truncated: thread.message_count > messageResult.results.length,
   };
 }

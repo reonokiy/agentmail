@@ -1,14 +1,8 @@
 import type {
   BrowserPushSubscription,
   ComposeAttemptResult,
-  Domain,
-  Draft,
   GeneralSettings,
-  Label,
-  LabelInput,
   Mailbox,
-  Playbook,
-  PlaybookInput,
   ReplyAttemptResult,
   ThreadSummary,
   ThreadDetail,
@@ -89,13 +83,6 @@ export async function composeEmail(input: {
 export const fetchGeneralSettings = () =>
   request<GeneralSettings>("/settings/general");
 
-export const updateAiModel = (aiModel: string | null) =>
-  request<{ ok: true; ai_model: string | null }>("/settings/general", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ai_model: aiModel }),
-  });
-
 export const enableBrowserNotifications = (subscription: BrowserPushSubscription) =>
   request<{ ok: true }>("/settings/browser-notifications", {
     method: "POST",
@@ -106,35 +93,6 @@ export const enableBrowserNotifications = (subscription: BrowserPushSubscription
 export const disableBrowserNotifications = () =>
   request<{ ok: true }>("/settings/browser-notifications", { method: "DELETE" });
 
-export const fetchDomains = () => request<Domain[]>("/domains");
-
-export const createDomain = (input: { name: string }) =>
-  request<Domain>("/domains", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
-export const activateDomain = (id: number) =>
-  request<Domain>(`/domains/${id}/activate`, { method: "POST" });
-
-export const createMailbox = (input: { local_part: string; domain_id: number }) =>
-  request<Mailbox>("/mailboxes", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
-export const updateMailbox = (
-  id: number,
-  input: Partial<Pick<Mailbox, "agent_mode" | "agent_instructions">>,
-) =>
-  request<{ ok: true }>(`/mailboxes/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
 export const deleteMailbox = (id: number, confirmAddress: string) =>
   request<{ ok: true; deleted_id: number; domain_id: number | null }>(`/mailboxes/${id}`, {
     method: "DELETE",
@@ -142,51 +100,10 @@ export const deleteMailbox = (id: number, confirmAddress: string) =>
     body: JSON.stringify({ confirm_address: confirmAddress }),
   });
 
-export const fetchPlaybooks = (mailboxId: number) =>
-  request<Playbook[]>(`/playbooks?mailbox_id=${mailboxId}`);
-
-export const createPlaybook = (input: PlaybookInput) =>
-  request<Playbook>("/playbooks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
-export const updatePlaybook = (id: number, input: Partial<PlaybookInput>) =>
-  request<Playbook>(`/playbooks/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
-export const deletePlaybook = (id: number) =>
-  request<{ ok: true }>(`/playbooks/${id}`, { method: "DELETE" });
-
-export const fetchLabels = (mailboxId?: number | null) =>
-  request<Label[]>(`/labels${mailboxId ? `?mailbox_id=${mailboxId}` : ""}`);
-
-export const createLabel = (input: LabelInput) =>
-  request<Label>("/labels", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
-export const updateLabel = (id: number, input: Partial<LabelInput>) =>
-  request<Label>(`/labels/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-
-export const deleteLabel = (id: number) =>
-  request<{ ok: true }>(`/labels/${id}`, { method: "DELETE" });
-
 export const THREAD_PAGE_SIZE = 50;
 
 export interface ThreadQuery {
   mailboxId: number | null;
-  labelId: number | null;
   status: ThreadSummary["status"];
   unread: boolean;
 }
@@ -199,7 +116,6 @@ export interface ThreadCursor {
 function threadScopeParams(query: Omit<ThreadQuery, "status">) {
   const params = new URLSearchParams();
   if (query.mailboxId !== null) params.set("mailbox_id", String(query.mailboxId));
-  if (query.labelId !== null) params.set("label_id", String(query.labelId));
   if (query.unread) params.set("unread", "1");
   return params;
 }
@@ -257,25 +173,14 @@ export const sendReply = (
   id: number,
   text: string,
   attemptId: string,
-  draftId?: number,
   attachments: File[] = [],
 ) => {
   const form = new FormData();
   form.set("text", text);
   form.set("attempt_id", attemptId);
-  if (draftId !== undefined) form.set("draft_id", String(draftId));
   for (const file of attachments) form.append("attachments", file, file.name);
   return request<ReplyAttemptResult>(`/threads/${id}/reply`, {
     method: "POST",
     body: form,
   });
 };
-
-export const discardDraft = (id: number) => request(`/drafts/${id}/discard`, { method: "POST" });
-
-export const reviseDraft = (threadId: number, instruction: string, currentText: string) =>
-  request<Draft>(`/threads/${threadId}/draft/revise`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ instruction, current_text: currentText }),
-  });

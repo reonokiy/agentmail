@@ -3,18 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveThread,
   bulkUpdateThreads,
-  discardDraft,
   fetchThread,
   markRead,
-  reviseDraft,
   sendReply,
   unarchiveThread,
 } from "../api";
-import type { Draft, Message } from "../../shared/types";
-import {
-  deriveAgentDraftStatus,
-  type AgentDraftStatus,
-} from "../../shared/agent-status";
+import type { Message } from "../../shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,7 +24,6 @@ import {
   PaperclipIcon,
   SendIcon,
   SparklesIcon,
-  TagIcon,
   XIcon,
 } from "./Icons";
 import { LinkifiedText } from "./LinkifiedText";
@@ -46,12 +39,6 @@ export function ThreadView(props: {
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [sendNotice, setSendNotice] = useState<string | null>(null);
   const [failedAttemptKey, setFailedAttemptKey] = useState<string | null>(null);
-  const [usedDraftId, setUsedDraftId] = useState<number | null>(null);
-  const [instructionOpen, setInstructionOpen] = useState(false);
-  const [instruction, setInstruction] = useState("");
-  const [undoState, setUndoState] = useState<{ text: string; draftId: number | null } | null>(null);
-  const seenDraftIds = useRef(new Set<number>());
-  const instructionRef = useRef<HTMLInputElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const markedRead = useRef<number | null>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
@@ -61,10 +48,7 @@ export function ThreadView(props: {
   const detail = useQuery({
     queryKey: ["thread", props.threadId],
     queryFn: () => fetchThread(props.threadId),
-    refetchInterval: (query) => {
-      const status = query.state.data?.draft_run?.status;
-      return status === "queued" || status === "generating" ? 3_000 : 30_000;
-    },
+    refetchInterval: 30_000,
   });
 
   const markThreadRead = useCallback(() => {
@@ -88,8 +72,6 @@ export function ThreadView(props: {
     setPendingFiles([]);
     setSendNotice(null);
     setFailedAttemptKey(null);
-    setUsedDraftId(null);
-    seenDraftIds.current.clear();
     attemptIds.current.clear();
   }, [props.threadId]);
 
@@ -112,18 +94,13 @@ export function ThreadView(props: {
       text: string;
       attemptId: string;
       attemptKey: string;
-      draftId?: number;
       files?: File[];
     }) =>
-      sendReply(props.threadId, args.text, args.attemptId, args.draftId, args.files ?? []),
-    onSuccess: (result, args) => {
+      sendReply(props.threadId, args.text, args.attemptId, args.files ?? []),
+    onSuccess: (result) => {
       if (result.status === "sent") {
         setReplyText("");
         setPendingFiles([]);
-        setUsedDraftId(null);
-        setUndoState(null);
-        setInstructionOpen(false);
-        setInstruction("");
       }
       setFailedAttemptKey(null);
       setSendNotice(
@@ -134,32 +111,6 @@ export function ThreadView(props: {
       invalidateAll();
     },
     onError: (_error, args) => setFailedAttemptKey(args.attemptKey),
-  });
-
-  const discard = useMutation({
-    mutationFn: (draftId: number) => discardDraft(draftId),
-    onSuccess: (_result, draftId) => {
-      seenDraftIds.current.add(draftId);
-      setReplyText("");
-      setUsedDraftId(null);
-      setUndoState(null);
-      invalidateAll();
-    },
-  });
-
-  const revise = useMutation({
-    mutationFn: (args: { instruction: string; currentText: string; previousDraftId: number | null }) =>
-      reviseDraft(props.threadId, args.instruction, args.currentText),
-    onSuccess: (next, args) => {
-      // Mark it seen so polling does not treat the revision as a newly arrived draft.
-      seenDraftIds.current.add(next.id);
-      setUndoState({ text: args.currentText, draftId: args.previousDraftId });
-      setReplyText(next.text_body);
-      setUsedDraftId(next.id);
-      invalidateAll();
-    },
-    // The input is disabled while pending, so focus has to be put back for the next tweak.
-    onSettled: () => requestAnimationFrame(() => instructionRef.current?.focus()),
   });
 
   const moveThread = useMutation({
@@ -178,18 +129,6 @@ export function ThreadView(props: {
       props.onBack();
     },
   });
-
-  const draft = detail.data?.drafts.at(-1) ?? null;
-
-  useEffect(() => {
-    if (!draft || seenDraftIds.current.has(draft.id)) return;
-    // Consider each draft once: polling must not restore text the user cleared
-    // or replace a reply they were already writing when the draft arrived.
-    seenDraftIds.current.add(draft.id);
-    if (replyText.trim() || reply.isPending || discard.isPending || revise.isPending) return;
-    setReplyText(draft.text_body);
-    setUsedDraftId(draft.id);
-  }, [draft, replyText, reply.isPending, discard.isPending, revise.isPending]);
 
   if (detail.isLoading) return <ThreadViewSkeleton onBack={props.onBack} />;
 
@@ -223,14 +162,7 @@ export function ThreadView(props: {
     );
   }
 
-  const { thread, messages, drafts } = detail.data;
-  const agentStatus = deriveAgentDraftStatus({
-    pendingDraftCount: drafts.length,
-    runStatus: detail.data.draft_run?.status ?? null,
-    agentMode: thread.mailbox_agent_mode,
-    latestInboundIsAutomated: Boolean(thread.latest_inbound_is_auto_submitted),
-    lastMessageDirection: thread.last_message_direction,
-  });
+  const { thread, messages } = detail.data;
 
   const attemptFor = (key: string, text: string) => {
     const existing = attemptIds.current.get(key);
@@ -242,45 +174,19 @@ export function ThreadView(props: {
 
   const submitReply = () => {
     const text = replyText.trim();
-    if ((text || pendingFiles.length > 0) && !reply.isPending && !discard.isPending && !revise.isPending) {
+    if ((text || pendingFiles.length > 0) && !reply.isPending) {
       const fingerprint = `${text} ${pendingFiles.map((file) => `${file.name}:${file.size}`).join(",")}`;
-      const attemptKey = usedDraftId === null ? "manual" : `draft-${usedDraftId}`;
+      const attemptKey = "manual";
       reply.mutate({
         text,
         files: pendingFiles,
-        draftId: usedDraftId ?? undefined,
         attemptId: attemptFor(attemptKey, fingerprint),
         attemptKey,
       });
     }
   };
 
-  const applyDraft = (next: Draft) => {
-    seenDraftIds.current.add(next.id);
-    setReplyText(next.text_body);
-    setUsedDraftId(next.id);
-    setUndoState(null);
-  };
-
-  const composerBusy = reply.isPending || discard.isPending || revise.isPending;
-
-  const submitInstruction = () => {
-    if (composerBusy) return;
-    revise.mutate({ instruction: instruction.trim(), currentText: replyText, previousDraftId: usedDraftId });
-  };
-
-  const closeInstruction = () => {
-    setInstructionOpen(false);
-    revise.reset();
-    replyRef.current?.focus();
-  };
-
-  const undoRevision = () => {
-    if (!undoState) return;
-    setReplyText(undoState.text);
-    setUsedDraftId(undoState.draftId);
-    setUndoState(null);
-  };
+  const composerBusy = reply.isPending;
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
@@ -320,20 +226,6 @@ export function ThreadView(props: {
             <span className="shrink-0 tabular-nums">
               {thread.message_count} {thread.message_count === 1 ? "message" : "messages"}
             </span>
-            {thread.labels.length > 0 && (
-              <span className="ml-1 hidden min-w-0 items-center gap-1 overflow-hidden sm:flex">
-                {thread.labels.map((label) => (
-                  <Badge
-                    key={label.id}
-                    variant="outline"
-                    className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-[11px] font-normal text-foreground/75"
-                  >
-                    <TagIcon className="h-3 w-3 text-muted-foreground" />
-                    {label.name}
-                  </Badge>
-                ))}
-              </span>
-            )}
           </div>
         </div>
         <Button
@@ -402,48 +294,12 @@ export function ThreadView(props: {
                   {thread.mailbox_address}
                 </span>
               </span>
-              <DraftAssist
-                status={agentStatus}
-                draft={draft}
-                usingDraft={draft !== null && usedDraftId === draft.id}
-                canDraft={messages.some((message) => message.direction === "inbound")}
-                error={detail.data.draft_run?.error ?? null}
-                busy={discard.isPending}
-                disabled={reply.isPending || revise.isPending}
-                instructionOpen={instructionOpen}
-                canUndo={undoState !== null && !revise.isPending}
-                onUse={() => draft && applyDraft(draft)}
-                onDiscard={() => draft && discard.mutate(draft.id)}
-                onInstruct={() => {
-                  setInstructionOpen(true);
-                  requestAnimationFrame(() => instructionRef.current?.focus());
-                }}
-                onUndo={undoRevision}
-              />
             </div>
-            {instructionOpen && (
-              <InstructionBar
-                inputRef={instructionRef}
-                value={instruction}
-                onChange={setInstruction}
-                hasReply={replyText.trim().length > 0}
-                pending={revise.isPending}
-                disabled={reply.isPending || discard.isPending}
-                error={revise.error instanceof Error ? revise.error.message : null}
-                onSubmit={submitInstruction}
-                onClose={closeInstruction}
-              />
-            )}
             <Textarea
               ref={replyRef}
               value={replyText}
               disabled={composerBusy}
-              aria-busy={revise.isPending || undefined}
-              onChange={(event) => {
-                setReplyText(event.target.value);
-                setUndoState(null);
-                if (!event.target.value.trim()) setUsedDraftId(null);
-              }}
+              onChange={(event) => setReplyText(event.target.value)}
               onPaste={(event) => {
                 if (composerBusy || event.clipboardData.files.length === 0) return;
                 event.preventDefault();
@@ -523,11 +379,6 @@ export function ThreadView(props: {
               </div>
             </div>
           </Card>
-          {discard.isError && (
-            <p role="alert" className="mt-2 text-xs leading-5 text-destructive">
-              Couldn’t discard the AI draft. Your text is still here. Try again.
-            </p>
-          )}
           {reply.isError && (
             <div
               role="alert"
@@ -649,175 +500,6 @@ function MessageCard({ message }: { message: Message }) {
         </div>
       )}
     </Card>
-  );
-}
-
-function DraftAssist(props: {
-  status: AgentDraftStatus;
-  draft: Draft | null;
-  usingDraft: boolean;
-  canDraft: boolean;
-  error: string | null;
-  busy: boolean;
-  disabled: boolean;
-  instructionOpen: boolean;
-  canUndo: boolean;
-  onUse: () => void;
-  onDiscard: () => void;
-  onInstruct: () => void;
-  onUndo: () => void;
-}) {
-  const action = (
-    label: string,
-    onClick: () => void,
-    title: string,
-    icon?: React.ReactNode,
-  ) => (
-    <Button
-      variant="outline"
-      size="xs"
-      className="text-foreground/80"
-      onClick={onClick}
-      disabled={props.busy || props.disabled}
-      title={title}
-    >
-      {icon}
-      {label}
-    </Button>
-  );
-  const reviseAction = (label: string, title: string) =>
-    !props.instructionOpen &&
-    action(label, props.onInstruct, title, <SparklesIcon className="text-muted-foreground" />);
-
-  if (props.draft) {
-    const context = [
-      props.draft.playbook_name ? `Playbook: ${props.draft.playbook_name}` : null,
-      props.draft.agent_notes,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    return (
-      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span role="status" className="flex min-w-0 items-center gap-1.5" title={context || undefined}>
-          <SparklesIcon className="h-3 w-3 shrink-0 text-foreground/70" />
-          <span className="shrink-0 font-medium text-foreground/80">
-            {props.usingDraft ? "AI draft" : "New AI draft"}
-          </span>
-          {props.usingDraft && props.draft.playbook_name && (
-            <span className="min-w-0 truncate">· {props.draft.playbook_name}</span>
-          )}
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
-          {props.canUndo && action("Undo", props.onUndo, "Restore the reply from before this rewrite")}
-          {!props.usingDraft && action("Replace", props.onUse, "Replace reply with AI draft")}
-          {reviseAction("Revise", "Tell AI how to change this reply")}
-          {action(props.busy ? "Discarding…" : "Discard", props.onDiscard, "Discard AI draft and clear reply")}
-        </span>
-      </span>
-    );
-  }
-
-  if (props.status === "processing") {
-    return (
-      <span role="status" className="flex shrink-0 items-center gap-1.5 px-1.5">
-        <SparklesIcon className="h-3 w-3 animate-pulse" />
-        Drafting…
-      </span>
-    );
-  }
-
-  if (!props.canDraft) return null;
-
-  return (
-    <span className="flex shrink-0 items-center gap-2.5">
-      {props.status === "failed" && (
-        <span title={props.error ?? undefined}>Automatic draft failed</span>
-      )}
-      {reviseAction("Draft with AI", "Ask AI to draft a reply, optionally with an instruction")}
-    </span>
-  );
-}
-
-function InstructionBar(props: {
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  value: string;
-  onChange: (value: string) => void;
-  hasReply: boolean;
-  pending: boolean;
-  disabled: boolean;
-  error: string | null;
-  onSubmit: () => void;
-  onClose: () => void;
-}) {
-  const verb = props.hasReply ? "Rewrite" : "Draft";
-  return (
-    <div className="border-b border-border/70 bg-muted/35">
-      <form
-        className="flex min-h-10 items-center gap-2 py-1 pr-1.5 pl-3.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          props.onSubmit();
-        }}
-      >
-        <SparklesIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <input
-          ref={props.inputRef}
-          value={props.value}
-          onChange={(event) => props.onChange(event.target.value)}
-          onKeyDown={(event) => {
-            // Enter that confirms an IME composition must not submit.
-            if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) {
-              event.preventDefault();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              props.onClose();
-            }
-          }}
-          disabled={props.pending || props.disabled}
-          maxLength={2000}
-          aria-label="Instruction for the AI draft"
-          aria-invalid={props.error ? true : undefined}
-          placeholder={
-            props.hasReply
-              ? "How should AI change this reply? e.g. shorter, firmer on the refund"
-              : "Optional: tell AI what to write, e.g. decline politely"
-          }
-          className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          size="xs"
-          className="shrink-0"
-          disabled={props.pending || props.disabled}
-        >
-          {props.pending && <SparklesIcon className="animate-pulse" />}
-          {props.pending ? `${verb === "Rewrite" ? "Rewriting" : "Drafting"}…` : verb}
-          {!props.pending && (
-            <span className="hidden sm:contents">
-              <Kbd>↵</Kbd>
-            </span>
-          )}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="shrink-0 text-muted-foreground"
-          aria-label="Close AI instruction"
-          title="Close (Esc)"
-          disabled={props.pending}
-          onClick={props.onClose}
-        >
-          <XIcon />
-        </Button>
-      </form>
-      {props.error && (
-        <p role="alert" className="px-3.5 pb-2 text-xs leading-5 text-destructive">
-          {props.error} Your reply is unchanged.
-        </p>
-      )}
-    </div>
   );
 }
 

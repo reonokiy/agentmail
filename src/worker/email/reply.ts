@@ -23,7 +23,6 @@ export interface ReplyIntent {
   threadId: number;
   text: string;
   attachments?: OutboundAttachmentInput[];
-  draftId?: number;
   sentBy?: "human" | "agent";
   actorId?: string;
   oauthClientId?: string;
@@ -148,11 +147,11 @@ export async function sendReplyAttempt(
           intent.attemptId,
           intent.threadId,
           lastInbound.id,
-          intent.draftId ?? null,
+          null,
           intent.text.trim(),
           JSON.stringify(recipients),
           JSON.stringify(staged),
-          intent.sentBy ?? (intent.draftId ? "agent" : "human"),
+          intent.sentBy ?? "human",
           intent.actorId ?? null,
           intent.oauthClientId ?? null,
         )
@@ -213,7 +212,7 @@ export async function sendReplyAttempt(
         inReplyTo: lastInbound.message_id,
         references,
         autoSubmitted:
-          (intent.sentBy ?? (intent.draftId ? "agent" : "human")) === "agent"
+          (intent.sentBy ?? "human") === "agent"
             ? "auto-replied"
             : undefined,
         attemptId: intent.attemptId,
@@ -269,7 +268,7 @@ export async function sendReplyAttempt(
       messageId,
       lastInbound.message_id,
       JSON.stringify(references),
-      intent.sentBy ?? (intent.draftId ? "agent" : "human"),
+      intent.sentBy ?? "human",
       thread.mailbox_address,
       null,
       JSON.stringify(recipients),
@@ -289,13 +288,6 @@ export async function sendReplyAttempt(
        WHERE id = ?`,
     ).bind(messageId, now, intent.attemptId),
   ];
-  if (intent.draftId) {
-    statements.push(
-      env.DB.prepare(
-        "UPDATE drafts SET status = 'sent' WHERE id = ? AND thread_id = ?",
-      ).bind(intent.draftId, intent.threadId),
-    );
-  }
   await env.DB.batch(statements);
 
   return {
@@ -317,11 +309,10 @@ function existingResult(
   intent: ReplyIntent,
   attachments: NormalizedAttachment[],
 ): ReplyAttemptResult {
-  const sentBy = intent.sentBy ?? (intent.draftId ? "agent" : "human");
+  const sentBy = intent.sentBy ?? "human";
   if (
     existing.thread_id !== intent.threadId ||
     existing.text_body !== intent.text.trim() ||
-    existing.draft_id !== (intent.draftId ?? null) ||
     attachmentFingerprint(parseStagedAttachments(existing.attachments)) !==
       attachmentFingerprint(attachments) ||
     (intent.inboundMessageId !== undefined &&

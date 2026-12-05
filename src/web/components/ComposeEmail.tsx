@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { composeEmail, ComposeRequestError, fetchDomains, fetchMailboxes } from "../api";
+import { composeEmail, ComposeRequestError, fetchMailboxes } from "../api";
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_TOTAL_BYTES, MAX_MESSAGE_CHARS, MAX_SUBJECT_CHARS } from "../../shared/email-limits";
 import { PaperclipIcon, SendIcon, XIcon } from "./Icons";
 
@@ -37,14 +37,12 @@ export function ComposeEmailProvider({ children }: { children: ReactNode }) {
   const toRef = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const mailboxes = useQuery({ queryKey: ["mailboxes"], queryFn: fetchMailboxes, enabled: open });
-  const domains = useQuery({ queryKey: ["domains"], queryFn: fetchDomains, enabled: open });
   const hasDraft = Boolean(to || subject || text || files.length);
   const locked = sending || uncertain;
-  const activeDomains = new Set(domains.data?.filter((domain) => domain.status === "active").map((domain) => domain.name.toLowerCase()));
-  const available = (mailboxes.data ?? []).filter((mailbox) => activeDomains.has(mailbox.address.split("@")[1]?.toLowerCase()));
+  const available = mailboxes.data ?? [];
   const ready = available.some((mailbox) => String(mailbox.id) === mailboxId);
-  const loading = mailboxes.isLoading || domains.isLoading;
-  const loadError = mailboxes.isError || domains.isError;
+  const loading = mailboxes.isLoading;
+  const loadError = mailboxes.isError;
 
   useEffect(() => {
     if (!open || hasDraft || locked) return;
@@ -53,7 +51,7 @@ export function ComposeEmailProvider({ children }: { children: ReactNode }) {
     // Only choose the initial sender when opening or receiving inbox data.
     // A user's selection while the editor is open must not reset itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, preferredMailbox, mailboxes.data, domains.data]);
+  }, [open, preferredMailbox, mailboxes.data]);
 
   useEffect(() => {
     if (!hasDraft) return;
@@ -144,7 +142,7 @@ export function ComposeEmailProvider({ children }: { children: ReactNode }) {
           }}>
             <div className="min-h-0 flex-1 overflow-y-auto px-5">
               {loading ? <p className="py-4 text-sm text-muted-foreground" role="status">Loading your inboxes…</p> : loadError ? (
-                <div className="py-4 text-sm" role="alert">Couldn’t load your sending inboxes. <Button type="button" variant="link" onClick={() => { void mailboxes.refetch(); void domains.refetch(); }}>Try again</Button></div>
+                <div className="py-4 text-sm" role="alert">Couldn’t load your sending inboxes. <Button type="button" variant="link" onClick={() => { void mailboxes.refetch(); }}>Try again</Button></div>
               ) : available.length === 0 ? (
                 <div className="py-4 text-sm"><p>Set up an inbox and activate its domain before sending.</p><Button type="button" variant="link" className="px-0" onClick={setup}>Set up an inbox</Button></div>
               ) : null}

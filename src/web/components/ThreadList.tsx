@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SquarePen } from "lucide-react";
-import type { Label, Mailbox, ThreadSummary } from "../../shared/types";
+import type { Mailbox, ThreadSummary } from "../../shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,8 +22,6 @@ import {
   InboxIcon,
   SearchIcon,
   SettingsIcon,
-  SparklesIcon,
-  TagIcon,
   XIcon,
 } from "./Icons";
 
@@ -33,7 +31,6 @@ export type ThreadScope = "all" | "archive" | number;
 export function ThreadList(props: {
   mailboxes: Mailbox[];
   threads: ThreadSummary[];
-  labels: Label[];
   title: string;
   selected: number | null;
   selectedMailbox: number | null;
@@ -43,7 +40,6 @@ export function ThreadList(props: {
   showMailboxChip: boolean;
   search: string;
   filter: ThreadFilter;
-  activeLabel: number | null;
   loading: boolean;
   fetching: boolean;
   hasMore: boolean;
@@ -54,7 +50,6 @@ export function ThreadList(props: {
   emptyInbox: boolean;
   onSearch: (q: string) => void;
   onFilter: (filter: ThreadFilter) => void;
-  onSelectLabel: (id: number | null) => void;
   onSelectScope: (scope: ThreadScope) => void;
   onOpenSettings: () => void;
   onCompose: () => void;
@@ -97,20 +92,6 @@ export function ThreadList(props: {
       return kept.length === current.size ? current : new Set(kept);
     });
   }, [visibleIds]);
-
-  const availableLabels = useMemo(
-    () =>
-      props.labels.filter(
-        (label) =>
-          props.selectedMailbox === null || label.mailbox_id === props.selectedMailbox,
-      ),
-    [props.labels, props.selectedMailbox],
-  );
-
-  const mailboxAddress = useMemo(
-    () => new Map(props.mailboxes.map((mailbox) => [mailbox.id, mailbox.address])),
-    [props.mailboxes],
-  );
 
   const bulkUpdate = useMutation({
     mutationFn: ({ ids, action }: { ids: number[]; action: BulkThreadAction }) =>
@@ -326,40 +307,6 @@ export function ThreadList(props: {
                       <FilterTab value="unread" label="Unread" count={props.unreadCount ?? undefined} />
                     </TabsList>
                   </Tabs>
-
-                  {(availableLabels.length > 0 || props.activeLabel !== null) && (
-                    <Select
-                      value={props.activeLabel === null ? "all" : String(props.activeLabel)}
-                      onValueChange={(value) =>
-                        props.onSelectLabel(value === "all" ? null : Number(value))
-                      }
-                    >
-                      <SelectTrigger
-                        size="sm"
-                        aria-label="Filter by label"
-                        className={`ml-auto min-w-0 max-w-[45%] gap-1.5 text-xs ${
-                          props.activeLabel !== null
-                            ? "border-foreground/25 bg-accent text-foreground"
-                            : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
-                        }`}
-                      >
-                        <TagIcon className="h-3.5 w-3.5" />
-                        <span className="min-w-0 truncate">
-                          {props.activeLabel === null ? "Label" : <SelectValue placeholder="Label" />}
-                        </span>
-                      </SelectTrigger>
-                      <SelectContent align="end" position="popper">
-                        <SelectItem value="all">All labels</SelectItem>
-                        {availableLabels.map((label) => (
-                          <SelectItem key={label.id} value={String(label.id)}>
-                            {props.selectedMailbox === null
-                              ? `${label.name} · ${mailboxAddress.get(label.mailbox_id) ?? ""}`
-                              : label.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
                 </>
               )}
             </div>
@@ -392,7 +339,7 @@ export function ThreadList(props: {
         {!props.emptyInbox && !props.loading && !props.error && visibleThreads.length === 0 && (
           <ListState
             title={
-              props.search || props.activeLabel !== null
+              props.search
                 ? "No matching conversations"
                 : props.filter === "unread"
                   ? "No unread conversations"
@@ -401,15 +348,13 @@ export function ThreadList(props: {
                     : "Inbox zero"
             }
             detail={
-              props.activeLabel !== null
-                ? "Try another label or choose All labels."
-                : props.search
-                  ? "Try a name, subject, or message text."
-                  : props.filter === "unread"
-                    ? undefined
-                    : props.archive
-                      ? "Conversations you archive will appear here."
-                      : "Nothing needs your attention right now."
+              props.search
+                ? "Try a name, subject, or message text."
+                : props.filter === "unread"
+                  ? undefined
+                  : props.archive
+                    ? "Conversations you archive will appear here."
+                    : "Nothing needs your attention right now."
             }
           />
         )}
@@ -472,8 +417,6 @@ function ThreadRow(props: {
   const unread = !thread.is_read;
   const sender = thread.last_from ?? thread.mailbox_address;
   const checkboxId = `thread-select-${thread.id}`;
-  const hasDraft =
-    thread.pending_draft_count > 0 && thread.last_message_direction === "inbound";
   const revealCheckbox = props.checked || props.selectionMode;
 
   return (
@@ -535,7 +478,7 @@ function ThreadRow(props: {
             {thread.snippet}
           </span>
 
-          {(props.showMailbox || hasDraft || showArchivedBadge || thread.labels.length > 0) && (
+          {(props.showMailbox || showArchivedBadge) && (
             <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
               {showArchivedBadge && (
                 <Badge
@@ -546,25 +489,9 @@ function ThreadRow(props: {
                   Archived
                 </Badge>
               )}
-              {thread.labels.map((label) => (
-                <Badge
-                  key={label.id}
-                  variant="outline"
-                  className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-[11px] font-normal text-foreground/75"
-                >
-                  <TagIcon className="h-3 w-3 text-muted-foreground" />
-                  {label.name}
-                </Badge>
-              ))}
               {props.showMailbox && (
                 <span className="min-w-0 truncate text-[11.5px] text-muted-foreground">
                   {thread.mailbox_address}
-                </span>
-              )}
-              {hasDraft && (
-                <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-                  <SparklesIcon className="h-3 w-3" />
-                  Draft
                 </span>
               )}
             </span>
