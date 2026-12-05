@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Resource names identify this deployment; every instance chooses its own.
-  "name": "mailroom",
+  "name": "agentmail",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-08-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -30,7 +30,7 @@
       "binding": "DB",
       // Resolve by name in the deploying Cloudflare account; no account-specific ID.
       // Manual setup must create the database before migrations (docs/deployment.md).
-      "database_name": "mailroom",
+      "database_name": "agentmail",
       "migrations_dir": "migrations"
     }
   ],
@@ -50,8 +50,8 @@
   "r2_buckets": [
     {
       "binding": "RAW",
-      // Create with: wrangler r2 bucket create mailroom-raw
-      "bucket_name": "mailroom-raw"
+      // Create with: wrangler r2 bucket create agentmail-raw
+      "bucket_name": "agentmail-raw"
     }
   ],
   "observability": {

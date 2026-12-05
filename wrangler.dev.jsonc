@@ -3,7 +3,7 @@
 // needed for UI iteration. Deploys use wrangler.jsonc.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "mailroom",
+  "name": "agentmail",
   "main": "src/worker/dev.ts",
   "compatibility_date": "2026-08-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -27,14 +27,14 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "mailroom",
+      "database_name": "agentmail",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
     {
       "binding": "RAW",
-      "bucket_name": "mailroom-raw"
+      "bucket_name": "agentmail-raw"
     }
   ]
 }
